@@ -1,0 +1,56 @@
+name: Publish outfit lookbook
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    # Monthly catalog check; only even months get ten new looks.
+    # The 15th retries the 14th if GitHub delayed or skipped that run.
+    - cron: '17 9 14,15 * *'
+
+permissions: {}
+
+concurrency:
+  group: outfit-lookbook-production
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - name: Generate due editions and validate the catalog
+        run: python3 scripts/refresh.py
+      - name: Preserve the edition archive and catalog check
+        run: |
+          git add -- data/editions data/catalog-check.json site/editions.js
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Refresh lookbook editions and catalog check"
+            git push origin HEAD:main
+          fi
+      - name: Upload the website
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - name: Publish to GitHub Pages
+        id: publish
+        uses: actions/deploy-pages@v4
